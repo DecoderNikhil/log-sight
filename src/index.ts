@@ -32,8 +32,13 @@ function validateLog(body: unknown): string | null {
   return null;
 }
 
-app.get('/health', (_req: Request, res: Response) => {
-  res.json({ status: 'ok', timestamp: new Date().toISOString() });
+app.get('/health', async (_req: Request, res: Response) => {
+  try {
+    await pool.query('SELECT 1');
+    res.json({ status: 'ok', database: 'connected', timestamp: new Date().toISOString() });
+  } catch {
+    res.json({ status: 'ok', database: 'disconnected', timestamp: new Date().toISOString() });
+  }
 });
 
 app.get('/logs/stream', (_req: Request, res: Response) => {
