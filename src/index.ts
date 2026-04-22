@@ -52,10 +52,46 @@ app.post('/logs', async (req: Request, res: Response) => {
   res.status(201).json(result.rows[0]);
 });
 
-app.get('/logs', async (_req: Request, res: Response) => {
-  const result = await pool.query(
-    `SELECT id, level, message, resource_id as "resourceId", timestamp, trace_id as "traceId", span_id as "spanId", commit, metadata FROM logs ORDER BY timestamp DESC`
-  );
+app.get('/logs', async (req: Request, res: Response) => {
+  const { level, message, resourceId, traceId, spanId, commit, parentResourceId } = req.query;
+
+  const conditions: string[] = [];
+  const values: unknown[] = [];
+  let paramIndex = 1;
+
+  if (level) {
+    conditions.push(`level = $${paramIndex++}`);
+    values.push(level);
+  }
+  if (resourceId) {
+    conditions.push(`resource_id = $${paramIndex++}`);
+    values.push(resourceId);
+  }
+  if (traceId) {
+    conditions.push(`trace_id = $${paramIndex++}`);
+    values.push(traceId);
+  }
+  if (spanId) {
+    conditions.push(`span_id = $${paramIndex++}`);
+    values.push(spanId);
+  }
+  if (commit) {
+    conditions.push(`commit = $${paramIndex++}`);
+    values.push(commit);
+  }
+  if (message) {
+    conditions.push(`message ILIKE $${paramIndex++}`);
+    values.push(`%${message}%`);
+  }
+  if (parentResourceId) {
+    conditions.push(`metadata->>'parentResourceId' = $${paramIndex++}`);
+    values.push(parentResourceId);
+  }
+
+  const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
+  const query = `SELECT id, level, message, resource_id as "resourceId", timestamp, trace_id as "traceId", span_id as "spanId", commit, metadata FROM logs ${whereClause} ORDER BY timestamp DESC`;
+
+  const result = await pool.query(query, values);
   res.json(result.rows);
 });
 
