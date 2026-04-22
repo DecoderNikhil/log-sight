@@ -1,4 +1,5 @@
 import express, { Request, Response } from 'express';
+import pool from './db';
 
 const app = express();
 const PORT = 3000;
@@ -18,8 +19,6 @@ interface LogEntry {
   };
 }
 
-const logs: LogEntry[] = [];
-
 const requiredFields = ['level', 'message', 'resourceId', 'timestamp', 'traceId', 'spanId', 'commit'];
 
 function validateLog(body: unknown): string | null {
@@ -35,18 +34,29 @@ app.get('/health', (_req: Request, res: Response) => {
   res.json({ status: 'ok', timestamp: new Date().toISOString() });
 });
 
-app.post('/logs', (req: Request, res: Response) => {
+app.post('/logs', async (req: Request, res: Response) => {
   const error = validateLog(req.body);
   if (error) {
     return res.status(400).json({ error });
   }
-  const log = req.body as LogEntry;
-  logs.push(log);
-  res.status(201).json({ id: logs.length - 1, ...log });
+
+  const { level, message, resourceId, timestamp, traceId, spanId, commit, metadata } = req.body as LogEntry;
+
+  const result = await pool.query(
+    `INSERT INTO logs (level, message, resource_id, timestamp, trace_id, span_id, commit, metadata)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+     RETURNING id, level, message, resource_id as "resourceId", timestamp, trace_id as "traceId", span_id as "spanId", commit, metadata`,
+    [level, message, resourceId, timestamp, traceId, spanId, commit, metadata ? JSON.stringify(metadata) : null]
+  );
+
+  res.status(201).json(result.rows[0]);
 });
 
-app.get('/logs', (_req: Request, res: Response) => {
-  res.json(logs);
+app.get('/logs', async (_req: Request, res: Response) => {
+  const result = await pool.query(
+    `SELECT id, level, message, resource_id as "resourceId", timestamp, trace_id as "traceId", span_id as "spanId", commit, metadata FROM logs ORDER BY timestamp DESC`
+  );
+  res.json(result.rows);
 });
 
 app.listen(PORT, () => {
