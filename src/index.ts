@@ -136,25 +136,31 @@ app.post('/logs/bulk', async (req: Request, res: Response) => {
     return res.status(400).json({ error: 'No valid logs provided' });
   }
 
-  const client = await pool.connect();
-  try {
-    await client.query('BEGIN');
-    for (const log of validLogs) {
-      const { level, message, resourceId, timestamp, traceId, spanId, commit, metadata } = log;
-      await client.query(
-        `INSERT INTO logs (level, message, resource_id, timestamp, trace_id, span_id, commit, metadata)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
-        [level, message, resourceId, timestamp, traceId, spanId, commit, metadata ? JSON.stringify(metadata) : null]
-      );
-    }
-    await client.query('COMMIT');
-    res.status(201).json({ inserted: validLogs.length });
-  } catch (err) {
-    await client.query('ROLLBACK');
-    throw err;
-  } finally {
-    client.release();
-  }
+  const values: unknown[] = [];
+  const placeholders: string[] = [];
+
+  validLogs.forEach((log, index) => {
+    const offset = index * 8;
+    placeholders.push(`($${offset + 1}, $${offset + 2}, $${offset + 3}, $${offset + 4}, $${offset + 5}, $${offset + 6}, $${offset + 7}, $${offset + 8})`);
+    values.push(
+      log.level,
+      log.message,
+      log.resourceId,
+      log.timestamp,
+      log.traceId,
+      log.spanId,
+      log.commit,
+      log.metadata ? JSON.stringify(log.metadata) : null
+    );
+  });
+
+  const query = `
+    INSERT INTO logs (level, message, resource_id, timestamp, trace_id, span_id, commit, metadata)
+    VALUES ${placeholders.join(', ')}
+  `;
+
+  await pool.query(query, values);
+  res.status(201).json({ inserted: validLogs.length });
 });
 
 app.listen(PORT, () => {
