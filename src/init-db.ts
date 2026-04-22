@@ -16,17 +16,13 @@ async function initDB() {
     )
   `);
 
-  const indexExists = await pool.query(`
-    SELECT 1 FROM pg_indexes WHERE indexname = 'idx_logs_level'
-  `);
+  await pool.query(`CREATE INDEX IF NOT EXISTS idx_logs_level ON logs(level)`);
+  await pool.query(`CREATE INDEX IF NOT EXISTS idx_logs_resource_id ON logs(resource_id)`);
+  await pool.query(`CREATE INDEX IF NOT EXISTS idx_logs_timestamp ON logs(timestamp DESC)`);
+  await pool.query(`CREATE INDEX IF NOT EXISTS idx_logs_metadata ON logs USING GIN (metadata)`);
+  await pool.query(`CREATE INDEX IF NOT EXISTS idx_logs_level_timestamp ON logs(level, timestamp DESC)`);
 
-  if (indexExists.rows.length === 0) {
-    await pool.query(`CREATE INDEX idx_logs_level ON logs(level)`);
-    await pool.query(`CREATE INDEX idx_logs_resource_id ON logs(resource_id)`);
-    await pool.query(`CREATE INDEX idx_logs_timestamp ON logs(timestamp)`);
-  }
-
-  console.log('Database initialized');
+  console.log('Database initialized with indexes');
   process.exit(0);
 }
 
