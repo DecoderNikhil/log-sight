@@ -1,6 +1,8 @@
 import pool from './db';
 
 async function initDB() {
+  await pool.query(`CREATE EXTENSION IF NOT EXISTS pg_trgm`);
+
   await pool.query(`
     CREATE TABLE IF NOT EXISTS logs (
       id SERIAL PRIMARY KEY,
@@ -21,6 +23,7 @@ async function initDB() {
   await pool.query(`CREATE INDEX IF NOT EXISTS idx_logs_timestamp ON logs(timestamp DESC)`);
   await pool.query(`CREATE INDEX IF NOT EXISTS idx_logs_metadata ON logs USING GIN (metadata)`);
   await pool.query(`CREATE INDEX IF NOT EXISTS idx_logs_level_timestamp ON logs(level, timestamp DESC)`);
+  await pool.query(`CREATE INDEX IF NOT EXISTS idx_logs_message_trgm ON logs USING GIN (message gin_trgm_ops)`);
 
   console.log('Database initialized with indexes');
   process.exit(0);
