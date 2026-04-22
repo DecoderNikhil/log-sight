@@ -53,7 +53,7 @@ app.post('/logs', async (req: Request, res: Response) => {
 });
 
 app.get('/logs', async (req: Request, res: Response) => {
-  const { level, message, resourceId, traceId, spanId, commit, parentResourceId, page, limit } = req.query;
+  const { level, message, resourceId, traceId, spanId, commit, parentResourceId, page, limit, startTime, endTime, regex } = req.query;
 
   const pageNum = Math.max(1, parseInt(page as string) || 1);
   const limitNum = Math.min(100, Math.max(1, parseInt(limit as string) || 50));
@@ -91,6 +91,18 @@ app.get('/logs', async (req: Request, res: Response) => {
     conditions.push(`metadata->>'parentResourceId' = $${paramIndex++}`);
     values.push(parentResourceId);
   }
+  if (startTime) {
+    conditions.push(`timestamp >= $${paramIndex++}`);
+    values.push(startTime);
+  }
+  if (endTime) {
+    conditions.push(`timestamp <= $${paramIndex++}`);
+    values.push(endTime);
+  }
+  if (regex) {
+    conditions.push(`message ~ $${paramIndex++}`);
+    values.push(regex);
+  }
 
   const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
   const countQuery = `SELECT COUNT(*) FROM logs ${whereClause}`;
@@ -111,6 +123,38 @@ app.get('/logs', async (req: Request, res: Response) => {
       totalPages: Math.ceil(total / limitNum)
     }
   });
+});
+
+app.post('/logs/bulk', async (req: Request, res: Response) => {
+  const logs = req.body as LogEntry[];
+  if (!Array.isArray(logs)) {
+    return res.status(400).json({ error: 'Expected array of logs' });
+  }
+
+  const validLogs = logs.filter(log => !validateLog(log));
+  if (validLogs.length === 0) {
+    return res.status(400).json({ error: 'No valid logs provided' });
+  }
+
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    for (const log of validLogs) {
+      const { level, message, resourceId, timestamp, traceId, spanId, commit, metadata } = log;
+      await client.query(
+        `INSERT INTO logs (level, message, resource_id, timestamp, trace_id, span_id, commit, metadata)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+        [level, message, resourceId, timestamp, traceId, spanId, commit, metadata ? JSON.stringify(metadata) : null]
+      );
+    }
+    await client.query('COMMIT');
+    res.status(201).json({ inserted: validLogs.length });
+  } catch (err) {
+    await client.query('ROLLBACK');
+    throw err;
+  } finally {
+    client.release();
+  }
 });
 
 app.listen(PORT, () => {
