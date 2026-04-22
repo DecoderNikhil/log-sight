@@ -4,7 +4,7 @@ import pool from './db';
 const app = express();
 const PORT = 3000;
 
-app.use(express.json());
+app.use(express.json({ limit: '50mb' }));
 
 interface LogEntry {
   level: string;
@@ -18,6 +18,8 @@ interface LogEntry {
     parentResourceId?: string;
   };
 }
+
+const clients: Response[] = [];
 
 const requiredFields = ['level', 'message', 'resourceId', 'timestamp', 'traceId', 'spanId', 'commit'];
 
@@ -33,6 +35,29 @@ function validateLog(body: unknown): string | null {
 app.get('/health', (_req: Request, res: Response) => {
   res.json({ status: 'ok', timestamp: new Date().toISOString() });
 });
+
+app.get('/logs/stream', (_req: Request, res: Response) => {
+  res.setHeader('Content-Type', 'text/event-stream');
+  res.setHeader('Cache-Control', 'no-cache');
+  res.setHeader('Connection', 'keep-alive');
+  res.flushHeaders();
+
+  clients.push(res);
+
+  _req.on('close', () => {
+    const index = clients.indexOf(res);
+    if (index > -1) {
+      clients.splice(index, 1);
+    }
+  });
+});
+
+function broadcastLog(log: unknown) {
+  const data = `data: ${JSON.stringify(log)}\n\n`;
+  clients.forEach(client => {
+    client.write(data);
+  });
+}
 
 app.post('/logs', async (req: Request, res: Response) => {
   const error = validateLog(req.body);
@@ -50,6 +75,7 @@ app.post('/logs', async (req: Request, res: Response) => {
   );
 
   res.status(201).json(result.rows[0]);
+  broadcastLog(result.rows[0]);
 });
 
 app.get('/logs', async (req: Request, res: Response) => {
@@ -160,7 +186,10 @@ app.post('/logs/bulk', async (req: Request, res: Response) => {
   `;
 
   await pool.query(query, values);
-  res.status(201).json({ inserted: validLogs.length });
+  const insertedCount = validLogs.length;
+  res.status(201).json({ inserted: insertedCount });
+
+  validLogs.forEach(log => broadcastLog(log));
 });
 
 app.listen(PORT, () => {
