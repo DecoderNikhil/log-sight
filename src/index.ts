@@ -53,7 +53,11 @@ app.post('/logs', async (req: Request, res: Response) => {
 });
 
 app.get('/logs', async (req: Request, res: Response) => {
-  const { level, message, resourceId, traceId, spanId, commit, parentResourceId } = req.query;
+  const { level, message, resourceId, traceId, spanId, commit, parentResourceId, page, limit } = req.query;
+
+  const pageNum = Math.max(1, parseInt(page as string) || 1);
+  const limitNum = Math.min(100, Math.max(1, parseInt(limit as string) || 50));
+  const offset = (pageNum - 1) * limitNum;
 
   const conditions: string[] = [];
   const values: unknown[] = [];
@@ -89,10 +93,24 @@ app.get('/logs', async (req: Request, res: Response) => {
   }
 
   const whereClause = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
-  const query = `SELECT id, level, message, resource_id as "resourceId", timestamp, trace_id as "traceId", span_id as "spanId", commit, metadata FROM logs ${whereClause} ORDER BY timestamp DESC`;
+  const countQuery = `SELECT COUNT(*) FROM logs ${whereClause}`;
 
-  const result = await pool.query(query, values);
-  res.json(result.rows);
+  const countResult = await pool.query(countQuery, values);
+  const total = parseInt(countResult.rows[0].count);
+
+  const query = `SELECT id, level, message, resource_id as "resourceId", timestamp, trace_id as "traceId", span_id as "spanId", commit, metadata FROM logs ${whereClause} ORDER BY timestamp DESC LIMIT $${paramIndex++} OFFSET $${paramIndex++}`;
+
+  const result = await pool.query(query, [...values, limitNum, offset]);
+
+  res.json({
+    data: result.rows,
+    pagination: {
+      page: pageNum,
+      limit: limitNum,
+      total,
+      totalPages: Math.ceil(total / limitNum)
+    }
+  });
 });
 
 app.listen(PORT, () => {
